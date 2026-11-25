@@ -470,10 +470,13 @@ A type that pumice does not save goes to the handler it took over."
 (defun pumice--take-over-yank-media ()
   "Make `yank-media' save pasted images the way `pumice-save-image' does.
 Another handler for those types, such as markdown-mode's, would
-otherwise win: `yank-media' does not say which of two matching
-handlers it calls.  So every entry that would take one of
-`pumice--image-types' is pointed at `pumice--yank-image', and the
-handler it had is kept for `pumice--give-back-yank-media'."
+compete with pumice's.  When two entries match a type, Emacs 29 and
+30 ask which one to use, and Emacs 31 calls one of them without
+saying which.  So every entry that would take one of
+`pumice--image-types' is pointed at `pumice--yank-image', with the
+handler it had kept for `pumice--give-back-yank-media'.  Pumice then
+registers only the types that no entry takes yet, so each type has
+exactly one entry."
   (let ((types (mapcar #'car pumice--image-types)))
     (setq-local yank-media--registered-handlers
                 (mapcar (lambda (entry)
@@ -486,7 +489,13 @@ handler it had is kept for `pumice--give-back-yank-media'."
                                      (cons (car entry) #'pumice--yank-image))
                             entry))
                         yank-media--registered-handlers))
-    (yank-media-handler types #'pumice--yank-image)))
+    (when-let* ((free (cl-remove-if
+                       (lambda (type)
+                         (cl-some (lambda (entry)
+                                    (pumice--yank-handles-p (car entry) type))
+                                  yank-media--registered-handlers))
+                       types)))
+      (yank-media-handler free #'pumice--yank-image))))
 
 (defun pumice--give-back-yank-media ()
   "Undo `pumice--take-over-yank-media'."

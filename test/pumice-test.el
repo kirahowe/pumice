@@ -580,21 +580,34 @@ EXISTING names a file to put in the vault first."
                    (expand-file-name
                     "Notes/Work/assets/Pasted image 20261117143005.png" root))))))))
 
+(defun pumice-test--yank-entries (type)
+  "Return the `yank-media' entries in this buffer that take TYPE."
+  (cl-remove-if-not (lambda (entry) (pumice--yank-handles-p (car entry) type))
+                    yank-media--registered-handlers))
+
 (ert-deftest pumice-test-yank-media-handler ()
   ;; markdown-mode registers its own handler for "image/.*" before
-  ;; pumice-mode starts.  Pumice's has to win for the types it saves.
+  ;; pumice-mode starts.  Each type pumice saves needs exactly one
+  ;; entry, and it has to be pumice's: with two, Emacs 29 and 30 ask
+  ;; which to use and Emacs 31 picks one.
   (pumice-test-with-vault
     (pumice-test-pasting
       (pumice-test-in-note "Home.md"
+        (should (equal `((image/png . ,#'pumice--yank-image))
+                       (pumice-test--yank-entries 'image/png)))
         (let* ((other nil)
-               (handler (lambda (type _data) (setq other type))))
+               (handler (lambda (type _data) (setq other type)))
+               (clipboard (lambda (_ type)
+                            (if (eq type 'TARGETS) [image/png]
+                              (and (eq type 'image/png) pumice-test--png)))))
           (pumice-mode -1)
           (yank-media-handler "image/.*" handler)
           (pumice-mode 1)
-          (cl-letf (((symbol-function 'gui-get-selection)
-                     (lambda (_ type)
-                       (if (eq type 'TARGETS) [image/png]
-                         (and (eq type 'image/png) pumice-test--png))))
+          (should (equal `(("image/.*" . ,#'pumice--yank-image))
+                         (pumice-test--yank-entries 'image/png)))
+          ;; Emacs 29 reads the data with `gui-backend-get-selection'.
+          (cl-letf (((symbol-function 'gui-get-selection) clipboard)
+                    ((symbol-function 'gui-backend-get-selection) clipboard)
                     ((symbol-function 'image-type-available-p) #'always))
             (yank-media)
             (should (looking-back (regexp-quote "20261117143005.png]]")
